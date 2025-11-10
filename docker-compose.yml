@@ -1,0 +1,37 @@
+version: "3.8"
+services:
+  gateway:
+    image: nginx:1.25-alpine
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "80:80"
+    depends_on: [user, billing, notification, order]
+
+  user:
+    build:
+      context: ./services/user
+      dockerfile: Dockerfile
+    image: archhw/user:local
+    container_name: user
+
+  billing:
+    build:
+      context: ./services/billing
+      dockerfile: Dockerfile
+    image: archhw/billing:local
+    container_name: billing
+
+  notification:
+    build:
+      context: ./services/notification
+      dockerfile: Dockerfile
+    image: archhw/notification:local
+    container_name: notification
+
+  order:
+    build:
+      context: ./services/order
+      dockerfile: Dockerfile
+    image: archhw/order:local
+    container_name: order

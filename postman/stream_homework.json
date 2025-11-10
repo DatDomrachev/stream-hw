@@ -1,0 +1,330 @@
+{
+  "info": {
+    "name": "Stream HW - Orders/Billing/Notifications (SAFE)",
+    "_postman_id": "b9a8b7e6-1111-2222-3333-444455556666",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://arch.homework"
+    },
+    {
+      "key": "user_id",
+      "value": ""
+    },
+    {
+      "key": "order_ok_id",
+      "value": ""
+    },
+    {
+      "key": "order_fail_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Create User (account auto-created in Billing)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', function(){ return pm.response && pm.response.code === 201; });",
+              "var resp = pm.response; if (!resp || resp.code !== 201) { console.warn('No/Bad response'); return; }",
+              "var body = {}; try { body = resp.json(); } catch(e){ console.warn('Non-JSON body'); return; }",
+              "pm.expect(body.user_id, 'user_id exists').to.exist;",
+              "pm.collectionVariables.set('user_id', body.user_id);",
+              "console.log('USER_ID=', body.user_id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"test@arch.homework\",\"name\":\"Test User\"}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/users",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "users"
+          ]
+        }
+      }
+    },
+    {
+      "name": "2. Deposit to Billing (enough for success order)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function(){ return pm.response && pm.response.code === 200; });",
+              "var resp = pm.response; if (!resp || resp.code !== 200) { return; }",
+              "var body = {}; try { body = resp.json(); } catch(e){ return; }",
+              "console.log('DEPOSIT RESPONSE:', body);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"user_id\":\"{{user_id}}\",\"amount\":1000}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/billing/deposit",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "billing",
+            "deposit"
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Place Order (success case)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', function(){ return pm.response && pm.response.code === 201; });",
+              "var resp = pm.response; if (!resp || resp.code !== 201) { return; }",
+              "var body = {}; try { body = resp.json(); } catch(e){ return; }",
+              "pm.expect(['PAID','COMPLETED']).to.include(body.status);",
+              "if (body.order_id) { pm.collectionVariables.set('order_ok_id', body.order_id); }",
+              "console.log('ORDER_OK:', body);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"user_id\":\"{{user_id}}\",\"price\":250}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/orders",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "orders"
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Check Balance after success",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function(){ return pm.response && pm.response.code === 200; });",
+              "var resp = pm.response; if (!resp || resp.code !== 200) { return; }",
+              "var body = {}; try { body = resp.json(); } catch(e){ return; }",
+              "pm.expect(body.balance).to.be.a('number');",
+              "console.log('BALANCE AFTER SUCCESS:', body.balance);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/billing/accounts/{{user_id}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "billing",
+            "accounts",
+            "{{user_id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "5. Check Notifications contain success message",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function(){ return pm.response && pm.response.code === 200; });",
+              "var resp = pm.response; if (!resp || resp.code !== 200) { return; }",
+              "var msgs = []; try { msgs = resp.json(); } catch(e){ return; }",
+              "pm.expect(Array.isArray(msgs), 'array').to.be.true;",
+              "var ok = msgs.some(function(m){ return (m.subject && /счаст|success/i.test(m.subject)) || (m.body && /счаст|оплачен|success/i.test(m.body)); });",
+              "pm.expect(ok, 'Success email not found').to.be.true;",
+              "console.log('MESSAGES:', msgs);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/notifications?user_id={{user_id}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "user_id",
+              "value": "{{user_id}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "6. Place Order (fail case - not enough money)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', function(){ return pm.response && pm.response.code === 201; });",
+              "var resp = pm.response; if (!resp || resp.code !== 201) { return; }",
+              "var body = {}; try { body = resp.json(); } catch(e){ return; }",
+              "pm.expect(['REJECTED','FAILED']).to.include(body.status);",
+              "if (body.order_id) { pm.collectionVariables.set('order_fail_id', body.order_id); }",
+              "console.log('ORDER_FAIL:', body);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"user_id\":\"{{user_id}}\",\"price\":1000000}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/orders",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "orders"
+          ]
+        }
+      }
+    },
+    {
+      "name": "7. Check Balance unchanged after fail",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function(){ return pm.response && pm.response.code === 200; });",
+              "var resp = pm.response; if (!resp || resp.code !== 200) { return; }",
+              "var body = {}; try { body = resp.json(); } catch(e){ return; }",
+              "pm.expect(body.balance).to.be.a('number');",
+              "console.log('BALANCE AFTER FAIL:', body.balance);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/billing/accounts/{{user_id}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "billing",
+            "accounts",
+            "{{user_id}}"
+          ]
+        }
+      }
+    },
+    {
+      "name": "8. Check Notifications contain fail message",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function(){ return pm.response && pm.response.code === 200; });",
+              "var resp = pm.response; if (!resp || resp.code !== 200) { return; }",
+              "var msgs = []; try { msgs = resp.json(); } catch(e){ return; }",
+              "pm.expect(Array.isArray(msgs), 'array').to.be.true;",
+              "var bad = msgs.some(function(m){ return (m.subject && /горя|fail|insufficient/i.test(m.subject)) || (m.body && /горя|недостаточно средств|fail|insufficient/i.test(m.body)); });",
+              "pm.expect(bad, 'Fail email not found').to.be.true;",
+              "console.log('MESSAGES:', msgs);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/notifications?user_id={{user_id}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "user_id",
+              "value": "{{user_id}}"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,359 @@
+openapi: 3.0.3
+info:
+  title: Stream HW — HTTP Orchestration APIs
+  version: 1.0.0
+  description: >
+    Вариант с полностью синхронной HTTP-оркестрацией.
+    Сервисы: User, Billing, Order, Notification.
+    Notification не отправляет email реально — сохраняет сообщения и отдаёт их по API.
+servers:
+  - url: https://arch.homework
+    description: Production (Ingress)
+  - url: http://arch.homework
+    description: Local/dev (Ingress)
+
+tags:
+  - name: users
+    description: Управление пользователями
+  - name: billing
+    description: Аккаунты и операции со счётом
+  - name: orders
+    description: Создание заказов
+  - name: notifications
+    description: Отправка и просмотр нотификаций
+
+paths:
+  /users:
+    post:
+      tags: [users]
+      summary: Создать пользователя
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+            examples:
+              default:
+                value: { email: "test@arch.homework", name: "Test User" }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserCreateResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    get:
+      tags: [users]
+      summary: Получить список пользователей (упрощённо)
+      operationId: listUsers
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/User' }
+
+  /users/{user_id}:
+    get:
+      tags: [users]
+      summary: Получить пользователя по ID (упрощённо)
+      operationId: getUser
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /billing/accounts:
+    post:
+      tags: [billing]
+      summary: Создать аккаунт в биллинге (обычно вызывается User Service)
+      operationId: createBillingAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BillingAccountCreateRequest' }
+            examples:
+              default:
+                value: { user_id: "00000000-0000-0000-0000-000000000001" }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BillingAccountCreateResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /billing/deposit:
+    post:
+      tags: [billing]
+      summary: Пополнить счёт пользователя
+      operationId: deposit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepositRequest' }
+            examples:
+              default:
+                value: { user_id: "00000000-0000-0000-0000-000000000001", amount: 1000 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /billing/charge:
+    post:
+      tags: [billing]
+      summary: Списать средства со счёта пользователя
+      operationId: charge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChargeRequest' }
+            examples:
+              default:
+                value: { user_id: "00000000-0000-0000-0000-000000000001", amount: 250 }
+      responses:
+        '200':
+          description: Charged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Insufficient funds
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                insufficient:
+                  value: { error: "insufficient_funds" }
+
+  /billing/accounts/{user_id}:
+    get:
+      tags: [billing]
+      summary: Получить состояние счёта пользователя
+      operationId: getAccount
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /orders:
+    post:
+      tags: [orders]
+      summary: Создать заказ (ордер вызывает биллинг и нотификации синхронно)
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderCreateRequest' }
+            examples:
+              successCase:
+                value: { user_id: "00000000-0000-0000-0000-000000000001", price: 250 }
+              failCase:
+                value: { user_id: "00000000-0000-0000-0000-000000000001", price: 1000000 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderCreateResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /notifications:
+    post:
+      tags: [notifications]
+      summary: Создать (сохранить) сообщение нотификации
+      operationId: createNotification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationCreateRequest' }
+            examples:
+              ok:
+                value:
+                  user_id: "00000000-0000-0000-0000-000000000001"
+                  subject: "Письмо счастья"
+                  body: "Ваш заказ оплачен. Ура!"
+              fail:
+                value:
+                  user_id: "00000000-0000-0000-0000-000000000001"
+                  subject: "Письмо горя"
+                  body: "Недостаточно средств. Пополните счёт."
+      responses:
+        '202':
+          description: Accepted (сообщение сохранено)
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+    get:
+      tags: [notifications]
+      summary: Получить список сообщений
+      operationId: listNotifications
+      parameters:
+        - in: query
+          name: user_id
+          required: false
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/NotificationMessage' }
+
+components:
+  # ---------- Shared Schemas ----------
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+      additionalProperties: false
+
+    # --- Users ---
+    UserCreateRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+        name:  { type: string }
+    UserCreateResponse:
+      type: object
+      required: [user_id]
+      properties:
+        user_id: { type: string, format: uuid }
+    User:
+      type: object
+      required: [user_id, email]
+      properties:
+        user_id: { type: string, format: uuid }
+        email:   { type: string, format: email }
+        name:    { type: string }
+
+    # --- Billing ---
+    BillingAccountCreateRequest:
+      type: object
+      required: [user_id]
+      properties:
+        user_id: { type: string, format: uuid }
+    BillingAccountCreateResponse:
+      type: object
+      properties:
+        status: { type: string, example: ok }
+
+    DepositRequest:
+      type: object
+      required: [user_id, amount]
+      properties:
+        user_id: { type: string, format: uuid }
+        amount:  { type: number, minimum: 0 }
+
+    ChargeRequest:
+      type: object
+      required: [user_id, amount]
+      properties:
+        user_id: { type: string, format: uuid }
+        amount:  { type: number, minimum: 0 }
+
+    Account:
+      type: object
+      required: [user_id, balance]
+      properties:
+        user_id: { type: string, format: uuid }
+        balance: { type: number, minimum: 0 }
+
+    # --- Orders ---
+    OrderCreateRequest:
+      type: object
+      required: [user_id, price]
+      properties:
+        user_id: { type: string, format: uuid }
+        price:   { type: number, minimum: 0 }
+
+    OrderCreateResponse:
+      type: object
+      required: [order_id, user_id, price, status]
+      properties:
+        order_id: { type: string, format: uuid }
+        user_id:  { type: string, format: uuid }
+        price:    { type: number, minimum: 0 }
+        status:
+          type: string
+          description: Итог статуса заказа
+          enum: [PAID, REJECTED]
+
+    # --- Notifications ---
+    NotificationCreateRequest:
+      type: object
+      required: [user_id, subject, body]
+      properties:
+        user_id: { type: string, format: uuid }
+        email:   { type: string, format: email, nullable: true }
+        subject: { type: string }
+        body:    { type: string }
+
+    NotificationMessage:
+      allOf:
+        - $ref: '#/components/schemas/NotificationCreateRequest'
+
+  # ---------- Common Parameters ----------
+  parameters:
+    UserIdPath:
+      in: path
+      name: user_id
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      in: query
+      name: page
+      schema: { type: integer, minimum: 1, default: 1 }
+    Size:
+      in: query
+      name: size
+      schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+
+  # ---------- Common Responses ----------
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+# Без security-схем для простоты учебного задания

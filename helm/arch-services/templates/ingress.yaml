@@ -1,0 +1,30 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: arch-services
+spec:
+  rules:
+  - host: {{ .Values.ingress.host }}
+    http:
+      paths:
+{{- range .Values.services }}
+{{- if .path }}
+      - path: {{ .path }}
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ .name }}
+            port:
+              number: {{ .port }}
+{{- else if .pathPrefix }}
+      - path: {{ .pathPrefix }}
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ .name }}
+            port:
+              number: {{ .port }}
+{{- end }}
+{{- end }}
+{{- end }}

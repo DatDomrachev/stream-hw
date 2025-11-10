@@ -1,0 +1,39 @@
+sequenceDiagram
+    autonumber
+    actor Пользователь
+    participant Пользователи as Сервис Пользователей
+    participant Заказы as Сервис Заказов
+    participant Биллинг as Сервис Биллинга
+    participant Нотификации as Сервис Уведомлений
+    participant Брокер as Брокер сообщений (Kafka)
+
+    Пользователь->>Пользователи: POST /users (создать пользователя)
+    Пользователи->>Пользователи: Транзакция (user + outbox UserCreated)
+    Пользователи->>Брокер: Публикация события UserCreated
+
+    Брокер-->>Биллинг: Событие UserCreated
+    Биллинг->>Биллинг: Транзакция (создание счёта + outbox AccountOpened)
+
+    Пользователь->>Заказы: POST /orders (создать заказ)
+    Заказы->>Заказы: Транзакция (order + outbox OrderCreated)
+    Заказы->>Брокер: Публикация события OrderCreated
+
+    Брокер-->>Биллинг: Событие OrderCreated
+    alt достаточно средств
+        Биллинг->>Биллинг: Списание и транзакция (outbox PaymentSucceeded)
+        Биллинг->>Брокер: Публикация PaymentSucceeded
+    else недостаточно средств
+        Биллинг->>Биллинг: Отказ и транзакция (outbox PaymentFailed)
+        Биллинг->>Брокер: Публикация PaymentFailed
+    end
+
+    Брокер-->>Заказы: PaymentSucceeded или PaymentFailed
+    alt успех
+        Заказы->>Заказы: Обновление заказа (PAID) + outbox NotificationRequested (успех)
+    else неуспех
+        Заказы->>Заказы: Обновление заказа (REJECTED) + outbox NotificationRequested (ошибка)
+    end
+
+    Заказы->>Брокер: Публикация NotificationRequested
+    Брокер-->>Нотификации: Событие NotificationRequested
+    Нотификации->>Нотификации: Сохранение письма в БД

@@ -1,0 +1,86 @@
+asyncapi: 2.6.0
+info:
+  title: Stream HW — Notifications Topic (Evented Only)
+  version: 1.0.0
+  description: >
+    Order Service публикует события NotificationRequested в брокер.
+    Notification Service подписывается и сохраняет письма (без реальной отправки).
+defaultContentType: application/json
+
+servers:
+  kafka:
+    url: kafka:9092
+    protocol: kafka
+    description: Local/cluster Kafka broker
+
+channels:
+  notifications:
+    description: Топик для запросов на отправку писем пользователю
+    bindings:
+      kafka:
+        topic: notifications
+        partitions: 3
+        replicas: 1
+    publish:
+      operationId: publishNotificationRequested
+      summary: Отправить запрос на нотификацию
+      description: >
+        Используется Order Service. Публикует событие после попытки списания:
+        шаблон `order_success` или `order_failed`.
+      message:
+        name: NotificationRequested
+        contentType: application/json
+        payload:
+          $ref: '#/components/schemas/NotificationRequested'
+        bindings:
+          kafka:
+            key:
+              type: string
+              description: user_id в качестве ключа для стабильного партиционирования
+    subscribe:
+      operationId: subscribeNotificationRequested
+      summary: Получать запросы на нотификацию
+      description: Используется Notification Service для обработки и сохранения писем
+      message:
+        $ref: '#/components/messages/NotificationRequestedMessage'
+
+components:
+  messages:
+    NotificationRequestedMessage:
+      name: NotificationRequested
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/NotificationRequested'
+      examples:
+        - name: success
+          payload:
+            user_id: "e3b0c442-98fc-1c14-9afc-000000000000"
+            template: "order_success"
+            payload:
+              order_id: "1b7b8c2b-44f2-4f0b-9d59-111111111111"
+              amount: 250
+        - name: fail
+          payload:
+            user_id: "e3b0c442-98fc-1c14-9afc-000000000000"
+            template: "order_failed"
+            payload:
+              order_id: "1b7b8c2b-44f2-4f0b-9d59-222222222222"
+              reason: "insufficient_funds"
+
+  schemas:
+    NotificationRequested:
+      type: object
+      required: [user_id, template, payload]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: Идентификатор пользователя
+        template:
+          type: string
+          enum: [order_success, order_failed]
+          description: Тип письма (счастья/горя)
+        payload:
+          type: object
+          additionalProperties: true
+          description: Произвольные данные шаблона (order_id, amount, reason и т.п.)

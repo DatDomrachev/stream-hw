@@ -1,0 +1,248 @@
+asyncapi: 2.6.0
+info:
+  title: Stream HW — Event Collaboration (Domain Events)
+  version: 1.0.0
+  description: >
+    Хореография через брокер. Каждая запись состояния + публикация события — атомарно через outbox.
+defaultContentType: application/json
+
+servers:
+  kafka:
+    url: kafka:9092
+    protocol: kafka
+    description: Локальный/кластерный брокер Kafka
+
+# Каналы сгруппированы по доменам. Конкретные названия топиков/партиций — через bindings.
+channels:
+
+  users-stream:
+    description: События домена пользователей
+    bindings:
+      kafka:
+        topic: users-stream
+        partitions: 3
+        replicas: 1
+    publish:
+      operationId: userService_publishUserCreated
+      summary: User Service публикует UserCreated
+      message:
+        $ref: '#/components/messages/UserCreated'
+
+  billing-stream:
+    description: События домена биллинга
+    bindings:
+      kafka:
+        topic: billing-stream
+        partitions: 3
+        replicas: 1
+    subscribe:
+      operationId: billingService_onUserCreated
+      summary: Billing Service слушает UserCreated и создаёт аккаунт
+      message:
+        $ref: '#/components/messages/UserCreated'
+    publish:
+      operationId: billingService_publishPaymentOutcome
+      summary: Billing публикует PaymentSucceeded/PaymentFailed (реакция на OrderCreated)
+      message:
+        oneOf:
+          - $ref: '#/components/messages/PaymentSucceeded'
+          - $ref: '#/components/messages/PaymentFailed'
+
+  orders-stream:
+    description: События домена заказов
+    bindings:
+      kafka:
+        topic: orders-stream
+        partitions: 6
+        replicas: 1
+    publish:
+      operationId: orderService_publishOrderCreated
+      summary: Order Service публикует OrderCreated
+      message:
+        $ref: '#/components/messages/OrderCreated'
+    subscribe:
+      operationId: orderService_onPaymentOutcome
+      summary: Order Service слушает PaymentSucceeded/PaymentFailed и завершает заказ
+      message:
+        oneOf:
+          - $ref: '#/components/messages/PaymentSucceeded'
+          - $ref: '#/components/messages/PaymentFailed'
+
+  notifications:
+    description: Запросы на отправку уведомлений (итоги оформления заказа)
+    bindings:
+      kafka:
+        topic: notifications
+        partitions: 3
+        replicas: 1
+    publish:
+      operationId: orderService_publishNotificationRequested
+      summary: Order Service публикует NotificationRequested (после обработки оплаты)
+      message:
+        $ref: '#/components/messages/NotificationRequested'
+    subscribe:
+      operationId: notificationService_onNotificationRequested
+      summary: Notification Service слушает и сохраняет письма
+      message:
+        $ref: '#/components/messages/NotificationRequested'
+
+components:
+
+  messages:
+
+    UserCreated:
+      name: UserCreated
+      title: Пользователь создан
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/UserCreated'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: user_id (партиционирование по пользователю)
+
+    AccountOpened:
+      name: AccountOpened
+      title: Аккаунт биллинга создан
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/AccountOpened'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: user_id
+
+    OrderCreated:
+      name: OrderCreated
+      title: Заказ создан (ожидает результата оплаты)
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/OrderCreated'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: order_id (партиционирование по заказу)
+
+    PaymentSucceeded:
+      name: PaymentSucceeded
+      title: Оплата прошла успешно
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PaymentSucceeded'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: order_id
+
+    PaymentFailed:
+      name: PaymentFailed
+      title: Оплата не прошла
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PaymentFailed'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: order_id
+
+    NotificationRequested:
+      name: NotificationRequested
+      title: Запрос на отправку письма пользователю
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/NotificationRequested'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: user_id
+
+  schemas:
+
+    # --- User domain ---
+    UserCreated:
+      type: object
+      required: [event_id, occurred_at, user_id, email]
+      properties:
+        event_id:   {type: string, format: uuid}
+        occurred_at:{type: string, format: date-time}
+        user_id:    {type: string, format: uuid}
+        email:      {type: string, format: email}
+        name:       {type: string}
+
+    AccountOpened:
+      type: object
+      required: [event_id, occurred_at, user_id]
+      properties:
+        event_id:   {type: string, format: uuid}
+        occurred_at:{type: string, format: date-time}
+        user_id:    {type: string, format: uuid}
+
+    # --- Order domain ---
+    OrderCreated:
+      type: object
+      required: [event_id, occurred_at, order_id, user_id, price]
+      properties:
+        event_id:   {type: string, format: uuid}
+        occurred_at:{type: string, format: date-time}
+        order_id:   {type: string, format: uuid}
+        user_id:    {type: string, format: uuid}
+        price:      {type: number, minimum: 0}
+
+    # --- Billing domain outcome ---
+    PaymentSucceeded:
+      type: object
+      required: [event_id, occurred_at, order_id, user_id, amount]
+      properties:
+        event_id:   {type: string, format: uuid}
+        occurred_at:{type: string, format: date-time}
+        order_id:   {type: string, format: uuid}
+        user_id:    {type: string, format: uuid}
+        amount:     {type: number, minimum: 0}
+
+    PaymentFailed:
+      type: object
+      required: [event_id, occurred_at, order_id, user_id, reason]
+      properties:
+        event_id:   {type: string, format: uuid}
+        occurred_at:{type: string, format: date-time}
+        order_id:   {type: string, format: uuid}
+        user_id:    {type: string, format: uuid}
+        reason:     {type: string, example: "insufficient_funds"}
+
+    # --- Notification domain ---
+    NotificationRequested:
+      type: object
+      required: [event_id, occurred_at, user_id, template, payload]
+      properties:
+        event_id:    {type: string, format: uuid}
+        occurred_at: {type: string, format: date-time}
+        user_id:     {type: string, format: uuid}
+        template:
+          type: string
+          description: Тип письма для пользователя
+          enum: [order_success, order_failed]
+        payload:
+          type: object
+          additionalProperties: true
+          properties:
+            order_id: {type: string, format: uuid}
+            amount:   {type: number}
+            reason:   {type: string}
+
+  # договорённости по outbox/idempotency
+  securitySchemes: {}
+
+# Примечания:
+# - User Service: в одной БД-транзакции пишет пользователя и запись в outbox(UserCreated).
+#   Фоновый паблишер отправляет событие в users-stream.
+# - Billing Service: подписан на users-stream, открывает счёт (AccountOpened можно публиковать опционально).
+#   Также подписан на orders-stream, по OrderCreated пытается списать — публикует PaymentSucceeded/Failed в billing-stream.
+# - Order Service: подписан на billing-stream, по PaymentSucceeded/Failed завершает заказ (PAID/REJECTED),
+#   публикует NotificationRequested в notifications.
+# - Notification Service: подписан на notifications, сохраняет письмо в БД (без реальной отправки).

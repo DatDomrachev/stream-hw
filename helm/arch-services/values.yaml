@@ -1,0 +1,24 @@
+ingress:
+  enabled: true
+  className: ""
+  host: arch.homework
+
+imagePullPolicy: IfNotPresent
+
+services:
+  - name: user
+    image: archhw/user:local
+    port: 8081
+    path: /users
+  - name: billing
+    image: archhw/billing:local
+    port: 8082
+    pathPrefix: /billing/
+  - name: notification
+    image: archhw/notification:local
+    port: 8083
+    path: /notifications
+  - name: order
+    image: archhw/order:local
+    port: 8084
+    path: /orders

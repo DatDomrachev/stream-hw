@@ -1,0 +1,171 @@
+openapi: 3.0.3
+info:
+  title: Stream HW — Event Collaboration (HTTP facade)
+  version: 1.0.0
+  description: >
+    HTTP используется только как фасад для внешних команд/чтений.
+    Внутренняя интеграция — события через брокер (см. AsyncAPI).
+servers:
+  - url: https://arch.homework
+    description: Production (Ingress)
+  - url: http://arch.homework
+    description: Local/dev (Ingress)
+
+tags:
+  - name: users
+    description: Команды/чтения по пользователям
+  - name: orders
+    description: Команды/чтения по заказам
+  - name: billing
+    description: Чтение баланса (для тестов)
+  - name: notifications
+    description: Чтение сохранённых уведомлений
+
+paths:
+  /users:
+    post:
+      tags: [users]
+      summary: Создать пользователя (User Service)
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UserCreateRequest'}
+            examples:
+              default: {value: {email: "test@arch.homework", name: "Test User"}}
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserCreateResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /orders:
+    post:
+      tags: [orders]
+      summary: Создать заказ (Order Service). Сама оплата/уведомления — по событиям.
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderCreateRequest'}
+            examples:
+              ok:   {value: {user_id: "00000000-0000-0000-0000-000000000001", price: 250}}
+              fail: {value: {user_id: "00000000-0000-0000-0000-000000000001", price: 1000000}}
+      responses:
+        '201':
+          description: Created (возвращает черновик/текущий статус заказа)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderCreateResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /billing/accounts/{user_id}:
+    get:
+      tags: [billing]
+      summary: Получить текущий баланс (Billing Service)
+      operationId: getAccount
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Account'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /notifications:
+    get:
+      tags: [notifications]
+      summary: Получить сохранённые сообщения (Notification Service)
+      operationId: listNotifications
+      parameters:
+        - in: query
+          name: user_id
+          required: false
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/NotificationMessage'}
+
+components:
+  parameters:
+    UserIdPath:
+      in: path
+      name: user_id
+      required: true
+      schema: {type: string, format: uuid}
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    NotFound:
+      description: Not found
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: {type: string}
+      additionalProperties: false
+
+    # --- Users ---
+    UserCreateRequest:
+      type: object
+      required: [email]
+      properties:
+        email: {type: string, format: email}
+        name:  {type: string}
+    UserCreateResponse:
+      type: object
+      required: [user_id]
+      properties:
+        user_id: {type: string, format: uuid}
+
+    # --- Orders ---
+    OrderCreateRequest:
+      type: object
+      required: [user_id, price]
+      properties:
+        user_id: {type: string, format: uuid}
+        price:   {type: number, minimum: 0}
+    OrderCreateResponse:
+      type: object
+      required: [order_id, user_id, price, status]
+      properties:
+        order_id: {type: string, format: uuid}
+        user_id:  {type: string, format: uuid}
+        price:    {type: number}
+        status:
+          type: string
+          description: Текущий статус (может быть PENDING сразу после создания)
+          enum: [PENDING, PAID, REJECTED]
+
+    # --- Billing (read model) ---
+    Account:
+      type: object
+      required: [user_id, balance]
+      properties:
+        user_id: {type: string, format: uuid}
+        balance: {type: number, minimum: 0}
+
+    # --- Notifications (read model) ---
+    NotificationMessage:
+      type: object
+      required: [user_id, subject, body]
+      properties:
+        user_id: {type: string, format: uuid}
+        email:   {type: string, format: email, nullable: true}
+        subject: {type: string}
+        body:    {type: string}
